@@ -116,6 +116,6 @@ git tag -l
 create and push a new tag:
 
 ```bash
-git tag -a v2026.08.28 -m "v2026.08.28"
-git push origin v2026.08.28
+git tag -a v2026.10.28 -m "v2026.10.28"
+git push origin v2026.10.28
 ```
