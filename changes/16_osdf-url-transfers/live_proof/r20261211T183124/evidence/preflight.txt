@@ -1,0 +1,48 @@
+trial=r20261211T183124 proof=16_osdf-url-transfers executor=16-input-urls@4cb9be6b87b0f43591ef131f8733ef8e3fe1f09a proofs=b75ff70
+host=ap2002 date=2026-12-11T18:31:25-06:00
+executor_module=/home/sbryant8/LS/09_REPOS/snakemake-htcondor-proofs/runs/16_osdf-url-transfers/r20261211T183124/executor/snakemake_executor_plugin_htcondor/__init__.py
+snakemake=9.27.0 htcondor_bindings=24.12.15
+$CondorVersion: 26.2.2 2026-12-04 BuildID: 986796 PackageID: 26.2.2-0.986796 RC $
+Using profile profile for setting default command line arguments.
+
+SNAKEMAKE
+=========
+  Date: 2026-12-11 18:31:26
+  Workflow ID: 2b9217f0-b6f0-4742-a491-7141cb2a7486
+  Platform: Linux-5.14.0-761.el9.x86_64-x86_64-with-glibc2.34
+  Host: ap2002
+  User: sbryant8
+  Snakemake version: 9.27.0
+  Python version: 3.11.15 | packaged by conda-forge | (main, Jun 11 2026, 03:34:02) [GCC 14.3.0]
+  Command: /home/sbryant8/miniconda3/envs/usf_inf/bin/snakemake --profile profile all -n --quiet rules
+  Snakefile: /home/sbryant8/LS/09_REPOS/snakemake-htcondor-proofs/runs/16_osdf-url-transfers/r20261211T183124/Snakefile
+  Base directory: /home/sbryant8/LS/09_REPOS/snakemake-htcondor-proofs/runs/16_osdf-url-transfers/r20261211T183124
+  Run directory: /home/sbryant8/LS/09_REPOS/snakemake-htcondor-proofs/runs/16_osdf-url-transfers/r20261211T183124
+  Working directory: /home/sbryant8/LS/09_REPOS/snakemake-htcondor-proofs/runs/16_osdf-url-transfers/r20261211T183124
+  Config file(s): [PosixPath('/home/sbryant8/LS/09_REPOS/snakemake-htcondor-proofs/runs/16_osdf-url-transfers/r20261211T183124/proof.yaml')]
+  Config MD5: a7eb1fad361de3c1e2629760c6eddb4b
+
+Building DAG of jobs...
+Job stats:
+job          count
+---------  -------
+p16_write        1
+p16_read         1
+all              1
+total            3
+
+Job stats:
+job          count
+---------  -------
+p16_write        1
+p16_read         1
+all              1
+total            3
+
+Reasons:
+    (check individual jobs above for details)
+    input files updated by another job:
+        all, p16_read
+    output files have to be generated:
+        p16_read, p16_write
+This was a dry-run (flag -n). The order of jobs does not reflect the order of execution.

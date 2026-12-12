@@ -191,7 +191,7 @@ C4 keeps the generated URL remap when a raw override is supplied.
 C5 rejects a URL in the local output list and produces separate URL and AP remaps with the mapping resource.
 C6 confirms both intact URL values in a locally generated ClassAd.
 
-### 6.4 Manual CHTC check
+### 6.4 Manual CHTC check **complete**
 
 Documented round trip on a CHTC AP (no CI test, per §4.1).
 
@@ -199,6 +199,14 @@ Documented round trip on a CHTC AP (no CI test, per §4.1).
 1. Run a two-rule workflow with the editable branch: rule 1 writes 1 GiB `big.bin`, maps it to `osdf:///…` and returns `big.sha256` to the AP; rule 2 reads the URL input on another EP and verifies size and SHA-256.
 1. Inspect the emitted ClassAds (`condor_q -l` / `condor_history -l`: `TransferInput`, `TransferOutputRemaps`).
 1. Record the commands and results in `cefect/USFloods_inference` #357 `changes/work/357-staging/experiment.md` on ap2002 and link them here.
+
+- **Status (2026-12-11)**: trial `r20261211T183124` ran via the `chtc-live-proof` skill in [cefect/snakemake-htcondor-proofs](https://github.com/cefect/snakemake-htcondor-proofs) (`proofs/16_osdf-url-transfers`, repo `2d78f9b`), executor `16-input-urls@4cb9be6`; recorded there and in `live_proof/` here, not in the #357 experiment log.
+  - Step 1 **complete**: all 15,029 slots advertise `osdf`, `pelican`, `stash`, `http`, `https`, `s3`, `gs`.
+  - Preflight: executor loaded from the trial checkout; dry run planned 1 write + 1 read.
+  - Live writer 9508852 ClassAd: `TransferOutputRemaps` keeps `proof16-r20261211T183124.bin = osdf:///chtc/staging/s/sbryant8/test/proofs/proof16-r20261211T183124.bin`, manifest remapped to the AP; HTCondor added the `osdf` plugin requirement.
+  - **Result: PASS** (controller 9508851, 4 min 20 s): writer 9508852 uploaded 1 GiB in 14 s; reader 9509117 downloaded in 16 s and passed SHA-256; repeat dry run reported nothing to do; all 7 `check.sh` checks PASS.
+  - Gap: both workers ran on `e2561` (different slots), so a cross-EP download was not forced; #357 r06 already showed one across EPs with the prototype.
+  - Evidence: [live_proof/r20261211T183124/](live_proof/r20261211T183124/); full logs on ap2002 under `snakemake-htcondor-proofs/runs/16_osdf-url-transfers/r20261211T183124/`.
 
 ### 6.5 Upstream
 

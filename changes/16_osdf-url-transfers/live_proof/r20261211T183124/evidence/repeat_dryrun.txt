@@ -1,0 +1,21 @@
+Using profile profile for setting default command line arguments.
+
+SNAKEMAKE
+=========
+  Date: 2026-12-11 18:35:57
+  Workflow ID: 28a2b9be-a36e-4d72-a2fe-2870a88af4cf
+  Platform: Linux-5.14.0-761.el9.x86_64-x86_64-with-glibc2.34
+  Host: ap2002
+  User: sbryant8
+  Snakemake version: 9.27.0
+  Python version: 3.11.15 | packaged by conda-forge | (main, Jun 11 2026, 03:34:02) [GCC 14.3.0]
+  Command: /home/sbryant8/miniconda3/envs/usf_inf/bin/snakemake --profile profile all -n
+  Snakefile: /home/sbryant8/LS/09_REPOS/snakemake-htcondor-proofs/runs/16_osdf-url-transfers/r20261211T183124/Snakefile
+  Base directory: /home/sbryant8/LS/09_REPOS/snakemake-htcondor-proofs/runs/16_osdf-url-transfers/r20261211T183124
+  Run directory: /home/sbryant8/LS/09_REPOS/snakemake-htcondor-proofs/runs/16_osdf-url-transfers/r20261211T183124
+  Working directory: /home/sbryant8/LS/09_REPOS/snakemake-htcondor-proofs/runs/16_osdf-url-transfers/r20261211T183124
+  Config file(s): [PosixPath('/home/sbryant8/LS/09_REPOS/snakemake-htcondor-proofs/runs/16_osdf-url-transfers/r20261211T183124/proof.yaml')]
+  Config MD5: a7eb1fad361de3c1e2629760c6eddb4b
+
+Building DAG of jobs...
+Nothing to be done (all requested files are present and up to date).
