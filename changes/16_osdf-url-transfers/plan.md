@@ -3,8 +3,9 @@
 Plan for resolving https://github.com/cefect/snakemake-executor-plugin-htcondor/issues/16.
 
 ## 1. Summary
+
 Phases 1 (prove and propose) and 2 (architecture and plan) are **complete**.
-Implementation is **in progress**.
+Implementation and local verification (§6.1–6.3) are **complete**.
 
 - **Ask**: pass `osdf://` (and similar) URLs through `htcondor_transfer_input_files` untouched, and add a way to send a worker-relative output to a URL destination instead of back to the AP.
 - **Verdict**: all code-path claims **confirmed** against `v2026.10.28-1-ge25ffd0`; live OSDF plugin behaviour is **untested here (needs CHTC AP)**.
@@ -17,6 +18,7 @@ Implementation is **in progress**.
 - **Related**: htcondor#48/#49 (remap quoting), snakemake#4034 (executor-handled I/O), htcondor#51 (raw `htcondor_submit_*` attributes)
 
 ## 2. Prior art
+
 Related issues and PRs in our fork, upstream, and Snakemake.
 
 | repo | # | title | state | relevance |
@@ -35,6 +37,7 @@ Related issues and PRs in our fork, upstream, and Snakemake.
   - Raw output: [prior_art_search.txt](prior_art_search.txt) (the first pass hit the 30/min search rate limit; the second throttled pass completed).
 
 ## 3. Reproduction
+
 Evidence against our checkout (`v2026.10.28-1-ge25ffd0`, snakemake 9.27.0, htcondor bindings 24.12.24).
 
 | claim | verdict | evidence |
@@ -62,6 +65,7 @@ Evidence against our checkout (`v2026.10.28-1-ge25ffd0`, snakemake 9.27.0, htcon
 - **Directory markers**: `_prepare_directory_markers` iterates `transfer_output_files` (`__init__.py:1676`); a URL-destined output must not be treated as an AP directory.
 
 ## 4. Options
+
 Candidate directions for resolving the issue.
 
 | option | inputs | outputs | size | upstreamable | main risk |
@@ -79,6 +83,7 @@ Candidate directions for resolving the issue.
 - **D**: gives freshness/existence tracking but is a different component; note as future work in docs.
 
 ### 4.1 Decisions needed
+
 - Overall direction for #16. **resolved**: A (agent recommendation, delegated by user 2026-12-11).
   - [x] **A (recommended)**: URL passthrough + explicit source→URL output-mapping resource.
   - [ ] **B**: URL passthrough + merge `htcondor_submit_transfer_output_remaps` into generated remaps.
@@ -100,6 +105,7 @@ Candidate directions for resolving the issue.
   - **resolved**: unit tests + manual CHTC check (user).
 
 ## 5. Proposed Architecture
+
 URL-aware transfer lists: allowlisted URLs bypass filesystem handling for inputs, and a new resource maps worker-relative sources to URL destinations.
 
 - **Inputs**: allowlisted `scheme://` entries are kept verbatim through `_add_file_if_transferable` (no `normpath`, shared-FS, absolute-path or existence checks); local paths are unchanged.
@@ -131,30 +137,34 @@ URL-aware transfer lists: allowlisted URLs bypass filesystem handling for inputs
   - The `preserve_relative_paths=False` top-level split only touches `job.input`, which never holds URLs in this mode; leave it unchanged.
 
 ### 5.1 Decisions needed
+
 No open decisions.
 
 ## 6. Implementation Plan
+
 Phased steps on the existing issue branch `16-input-urls`, which was at the same commit as `main` when implementation began.
 
-### 6.1 Code **in progress**
+### 6.1 Code **complete**
+
 Changes in `snakemake_executor_plugin_htcondor/__init__.py` only.
 
 1. Add `URL_TRANSFER_SCHEMES`, `is_transfer_url`, and `_redact_url` beside `is_shared_fs` / `ap_output_destination`.
-2. Add a URL branch to `_add_file_if_transferable` after wildcard expansion and before `normpath` (issue-reference comment `# #16`).
-3. Reject URLs in `htcondor_transfer_output_files` (pass an `allow_url=False` flag from that call site).
-4. Add `Executor._parse_output_url_map` and call it in `_get_files_for_transfer` after outputs are collected; check it against the declared outputs and logs (`all_output_paths`).
-5. Switch the remap loop to use the mapped URL for mapped sources.
-6. Redact URLs in the transfer-list debug logs (`_get_files_for_transfer`, `_get_exec_args_and_transfer_files` at `:1416-1422`, `run_job` at `:1537-1551`, `:1662`).
+1. Add a URL branch to `_add_file_if_transferable` after wildcard expansion and before `normpath` (issue-reference comment `# #16`).
+1. Reject URLs in `htcondor_transfer_output_files` (pass an `allow_url=False` flag from that call site).
+1. Add `Executor._parse_output_url_map` and call it in `_get_files_for_transfer` after outputs are collected; check it against the declared outputs and logs (`all_output_paths`).
+1. Switch the remap loop to use the mapped URL for mapped sources.
+1. Redact URLs in the transfer-list debug logs (`_get_files_for_transfer`, `_get_exec_args_and_transfer_files` at `:1416-1422`, `run_job` at `:1537-1551`, `:1662`).
 
-### 6.2 Unit tests
+### 6.2 Unit tests **complete**
+
 Extend `tests/test_file_transfer.py` (existing module) with parametrized `pytest.param(id=…)` cases.
 
 1. URL inputs: mixed local + `osdf:///` inputs, duplicate URL, `https://…?sig=` kept verbatim; an unknown scheme is rejected.
-2. Output mapping: OSDF object + AP manifest, two mapped outputs, relative subdir source; check the emitted remaps.
-3. Rejections: duplicate `src`, duplicate destination, declared-output `src`, group member collision, malformed delimiter, URL in `htcondor_transfer_output_files`.
-4. Emitted ClassAd: feed the lists into a real `htcondor.Submit` (local parse, as in probe C6) and check `transfer_input_files` / `transfer_output_remaps` keep `osdf:///`.
-5. Redaction: a URL with userinfo or a query string never appears in a raised message.
-6. No-URL regression: the existing suite stays green.
+1. Output mapping: OSDF object + AP manifest, two mapped outputs, relative subdir source; check the emitted remaps.
+1. Rejections: duplicate `src`, duplicate destination, declared-output `src`, group member collision, malformed delimiter, URL in `htcondor_transfer_output_files`.
+1. Emitted ClassAd: feed the lists into a real `htcondor.Submit` (local parse, as in probe C6) and check `transfer_input_files` / `transfer_output_remaps` keep `osdf:///`.
+1. Redaction: a URL with userinfo or a query string never appears in a raised message.
+1. No-URL regression: the existing suite stays green.
 
 - Commands:
   ```bash
@@ -165,22 +175,33 @@ Extend `tests/test_file_transfer.py` (existing module) with parametrized `pytest
   - New tests follow project rules: two simple assertions each, parametrized, no new modules or monkeypatching.
   - Rejection cases assert `pytest.raises(WorkflowError)`.
 
-### 6.3 Docs
+The focused suite passed 91 tests and the full suite passed 334 tests.
+The ClassAd checks used the installed HTCondor 24.12.24 bindings without a schedd.
+
+### 6.3 Docs **complete**
+
 README and CHANGELOG updates.
 
 1. README: extend the footnote at `README.md:77` and the "Jobs Without Shared Filesystems" section with URL inputs, `htcondor_transfer_output_urls`, the basename note, and the transport-vs-tracked boundary.
-2. CHANGELOG `Unreleased → Features`: one entry linking #16.
-3. Rerun the probe; C1, C4 and C5 should now show the URL preserved / mapped. Save the output as `probe_url_transfers.after.json`.
+1. CHANGELOG `Unreleased → Features`: one entry linking #16.
+1. Rerun the probe and save the results to [probe_url_transfers.after.json](probe_url_transfers.after.json).
+
+C1 preserves and deduplicates the input URL without a local-file warning.
+C4 keeps the generated URL remap when a raw override is supplied.
+C5 rejects a URL in the local output list and produces separate URL and AP remaps with the mapping resource.
+C6 confirms both intact URL values in a locally generated ClassAd.
 
 ### 6.4 Manual CHTC check
+
 Documented round trip on a CHTC AP (no CI test, per §4.1).
 
 1. Confirm the allowlist schemes are advertised by EPs: `condor_status -af HasFileTransferPluginMethods | tr ',' '\n' | sort | uniq -c`.
-2. Run a two-rule workflow with the editable branch: rule 1 writes 1 GiB `big.bin`, maps it to `osdf:///…` and returns `big.sha256` to the AP; rule 2 reads the URL input on another EP and verifies size and SHA-256.
-3. Inspect the emitted ClassAds (`condor_q -l` / `condor_history -l`: `TransferInput`, `TransferOutputRemaps`).
-4. Record the commands and results in `cefect/USFloods_inference` #357 `changes/work/357-staging/experiment.md` on ap2002 and link them here.
+1. Run a two-rule workflow with the editable branch: rule 1 writes 1 GiB `big.bin`, maps it to `osdf:///…` and returns `big.sha256` to the AP; rule 2 reads the URL input on another EP and verifies size and SHA-256.
+1. Inspect the emitted ClassAds (`condor_q -l` / `condor_history -l`: `TransferInput`, `TransferOutputRemaps`).
+1. Record the commands and results in `cefect/USFloods_inference` #357 `changes/work/357-staging/experiment.md` on ap2002 and link them here.
 
 ### 6.5 Upstream
+
 Optional follow-up after merge to our `main`.
 
 1. Open a PR to `htcondor/snakemake-executor-plugin-htcondor` with the same change (additive; keeps the PR 51 rule).

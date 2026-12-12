@@ -86,6 +86,41 @@ def ap_output_destination(out_path: str, workdir: str) -> str:
     return normpath(join(workdir, out_path))
 
 
+URL_TRANSFER_SCHEMES = ("osdf", "pelican", "stash", "http", "https", "s3", "gs")
+_TRANSFER_URL_PREFIX = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*)://")
+_URL_IN_TRANSFER_TEXT = re.compile(_TRANSFER_URL_PREFIX.pattern + r'[^\s,;"]*')
+_TRANSFER_DELIMITERS = re.compile(r'[,;"\\\s]')
+
+
+def is_transfer_url(path: str) -> bool:
+    """Identify a supported HTCondor transfer URL or reject an unknown scheme."""
+    match = _TRANSFER_URL_PREFIX.match(path)
+    if match and match[1].lower() not in URL_TRANSFER_SCHEMES:
+        raise WorkflowError(f"Unsupported HTCondor transfer URL scheme '{match[1]}'.")
+    return match is not None
+
+
+def _redact_url(url: str) -> str:
+    """Remove userinfo, query and fragment from a transfer URL for diagnostics."""
+    scheme, _, location = url.partition("://")
+    authority, slash, path = re.split(r"[?#]", location, maxsplit=1)[0].partition("/")
+    return f"{scheme}://{authority.rsplit('@', 1)[-1]}{slash}{path}"
+
+
+def _redact_transfer_text(text: str) -> str:
+    """Redact URLs in formatted transfers, remaps and submit diagnostics."""
+    return _URL_IN_TRANSFER_TEXT.sub(lambda match: _redact_url(match[0]), text)
+
+
+def _validate_transfer_url(url: str):
+    """Reject characters that interfere with HTCondor's transfer syntax."""
+    if _TRANSFER_DELIMITERS.search(url):
+        raise WorkflowError(
+            "HTCondor transfer URLs cannot contain commas, semicolons, double quotes, "
+            "backslashes or whitespace."
+        )
+
+
 # Optional:
 # Default timeout in seconds for held jobs (4 hours).
 DEFAULT_HELD_TIMEOUT_SECONDS = 4 * 60 * 60
@@ -333,6 +368,7 @@ class Executor(RemoteExecutor):
         job: Optional[JobExecutorInterface] = None,
         validate_exists: bool = True,
         warn_absolute: bool = False,
+        allow_url: bool = True,
     ) -> bool:
         """
         Add a file to the transfer list if it's not on a shared filesystem.
@@ -351,6 +387,7 @@ class Executor(RemoteExecutor):
                 Set to False for output files that do not exist yet.
             warn_absolute: If True, log a warning when the path is absolute and
                 not on a shared filesystem prefix.
+            allow_url: Allow an input URL to bypass local filesystem checks.
 
         Returns:
             True if the file was added to *transfer_list*, False if it was
@@ -367,15 +404,29 @@ class Executor(RemoteExecutor):
             # GroupJob objects don't have wildcards/params attributes
             # Only expand if the job has these attributes (individual jobs)
             if hasattr(job, "wildcards") and hasattr(job, "params"):
-                self.logger.debug(f"Expanding wildcards in: {file_path}")
-                file_path = job.format_wildcards(
-                    file_path, wildcards=job.wildcards, params=job.params
-                )
-                self.logger.debug(f"After wildcard expansion: {file_path}")
-            else:
-                self.logger.debug(
-                    f"Job does not have wildcards/params attributes, skipping expansion for: {file_path}"
-                )
+                try:
+                    file_path = job.format_wildcards(
+                        file_path, wildcards=job.wildcards, params=job.params
+                    )
+                except Exception:
+                    if _TRANSFER_URL_PREFIX.match(file_path):
+                        raise WorkflowError(
+                            "Could not expand wildcards in an HTCondor transfer URL."
+                        ) from None
+                    raise
+
+        # #16: Transfer plugins require the original URL, including its slashes.
+        if not allow_url and _TRANSFER_URL_PREFIX.match(file_path):
+            raise WorkflowError(
+                "HTCondor output transfer entries must be file paths. "
+                "Use htcondor_transfer_output_urls to specify a URL destination."
+            )
+        if is_transfer_url(file_path):
+            _validate_transfer_url(file_path)
+            if file_path in transfer_list:
+                return False
+            transfer_list.append(file_path)
+            return True
 
         # Normalize path to handle './', '../', '//' etc.
         file_path = normpath(file_path)
@@ -489,6 +540,78 @@ class Executor(RemoteExecutor):
             return [f.strip() for f in files_spec.split(",") if f.strip()]
         else:
             return list(files_spec)
+
+    def _parse_output_url_map(
+        self,
+        spec: str,
+        job: JobExecutorInterface,
+        all_output_paths: list,
+    ) -> dict[str, str]:
+        """Parse worker-relative file to URL remaps for transport-only outputs."""
+        resource = "htcondor_transfer_output_urls"
+        if not isinstance(spec, str):
+            raise WorkflowError(f"{resource} must be a 'source = URL' string.")
+
+        workdir = self.workflow.workdir_init
+        declared_paths = {
+            ap_output_destination(normpath(str(path)), workdir)
+            for path in all_output_paths
+        }
+        remaps = {}
+        destinations = set()
+        for entry in spec.split(";"):
+            source, equals, destination = (
+                part.strip() for part in entry.partition("=")
+            )
+            if not (source and equals and destination):
+                raise WorkflowError(
+                    f"{resource} expects ';'-separated 'source = URL' pairs."
+                )
+
+            # Parse first so wildcard expansion cannot inject additional remap entries.
+            if not job.is_group():
+                try:
+                    source = job.format_wildcards(
+                        source, wildcards=job.wildcards, params=job.params
+                    )
+                    destination = job.format_wildcards(
+                        destination, wildcards=job.wildcards, params=job.params
+                    )
+                except Exception:
+                    raise WorkflowError(
+                        f"Could not expand wildcards in {resource}."
+                    ) from None
+
+            normalized_source = normpath(source)
+            if (
+                _TRANSFER_URL_PREFIX.match(source)
+                or _TRANSFER_DELIMITERS.search(source)
+                or "=" in source
+                or isabs(source)
+                or normalized_source in (".", "..")
+                or normalized_source.startswith(".." + sep)
+            ):
+                raise WorkflowError(
+                    f"{resource} sources must be worker-relative file paths inside "
+                    "the scratch directory without whitespace or remap delimiters."
+                )
+            if not is_transfer_url(destination):
+                raise WorkflowError(
+                    f"{resource} destinations must be HTCondor transfer URLs."
+                )
+            _validate_transfer_url(destination)
+
+            if ap_output_destination(normalized_source, workdir) in declared_paths:
+                raise WorkflowError(
+                    f"{resource} cannot remap a declared output or log."
+                )
+            if normalized_source in remaps:
+                raise WorkflowError(f"{resource} contains a duplicate source.")
+            if destination in destinations:
+                raise WorkflowError(f"{resource} contains a duplicate destination.")
+            remaps[normalized_source] = destination
+            destinations.add(destination)
+        return remaps
 
     def _format_htcondor_environment(self, envvars: dict) -> str:
         """
@@ -694,10 +817,8 @@ class Executor(RemoteExecutor):
         This prevents Snakemake's mtime-based dependency tracking from being
         invalidated when an output directory also contains inputs for a later rule.
 
-        A ``transfer_output_remaps`` list is returned alongside the output files
-        so that each output lands at its correct absolute destination on the AP
-        rather than relying solely on HTCondor's ``preserve_relative_paths``
-        semantics.
+        A ``transfer_output_remaps`` list maps each output to its absolute AP
+        path or an explicitly configured URL.
 
         Args:
             job: The job being prepared for submission
@@ -705,12 +826,12 @@ class Executor(RemoteExecutor):
         Returns:
             Tuple of (transfer_input_files, transfer_output_files,
             transfer_output_remaps) where transfer_output_remaps is a list of
-            HTCondor remap strings in the form ``"ep_path = ap_absolute_path"``.
+            HTCondor remap strings in the form ``"ep_path = destination"``.
         """
         self.logger.debug(f"Determining files for transfer for job: {job}")
         transfer_input_files = []
         transfer_output_files = []  # explicit EP output paths
-        transfer_output_remaps = []  # HTCondor remap strings: "ep_path = ap_abs_path"
+        transfer_output_remaps = []  # HTCondor remap strings: "ep_path = destination"
 
         # Add the main snakefile to the transfer list if not on shared filesystem
         main_snakefile = self.get_snakefile()
@@ -723,7 +844,9 @@ class Executor(RemoteExecutor):
         # Process input files
         if job.input:
             inputs = [input for input in job.input]
-            self.logger.debug(f"Job {job.name} input files: {inputs}")
+            self.logger.debug(
+                f"Job {job.name} input files: {[_redact_transfer_text(str(path)) for path in inputs]}"
+            )
             # IMPORTANT: Preserve relative paths by default to maintain directory structure
             # at the execution point. HTCondor will recreate the relative path structure.
             # Set preserve_relative_paths=False to transfer only top-level directories.
@@ -793,6 +916,7 @@ class Executor(RemoteExecutor):
                 transfer_output_files,
                 validate_exists=False,
                 warn_absolute=True,
+                allow_url=False,
             )
 
         # Process script and notebook files from all rules in the job.
@@ -862,7 +986,19 @@ class Executor(RemoteExecutor):
                     job=job,
                     validate_exists=False,
                     warn_absolute=True,
+                    allow_url=False,
                 )
+
+        # URL destinations add scratch files to the transfer list if needed.
+        output_url_spec = job.resources.get("htcondor_transfer_output_urls")
+        output_urls = (
+            self._parse_output_url_map(output_url_spec, job, all_output_paths)
+            if output_url_spec is not None and output_url_spec != ""
+            else {}
+        )
+        transfer_output_files.extend(
+            source for source in output_urls if source not in transfer_output_files
+        )
 
         if job.is_group():
             self.logger.debug(
@@ -872,7 +1008,9 @@ class Executor(RemoteExecutor):
         # Explicitly handle job_wrapper if specified
         # The job_wrapper is used as the executable, so it must be transferred
         if job_wrapper := job.resources.get("job_wrapper"):
-            self.logger.debug(f"Detected job_wrapper resource: {job_wrapper}")
+            self.logger.debug(
+                f"Detected job_wrapper resource: {_redact_transfer_text(str(job_wrapper))}"
+            )
             self._add_file_if_transferable(
                 job_wrapper,
                 transfer_input_files,
@@ -892,6 +1030,10 @@ class Executor(RemoteExecutor):
         # directory — which is the default when no remap is present.
         workdir = self.workflow.workdir_init
         for out_path in transfer_output_files:
+            if out_path in output_urls:
+                transfer_output_remaps.append(f"{out_path} = {output_urls[out_path]}")
+                continue
+
             # Absolute paths get an identity remap: EP absolute path → same AP path
             abs_ap_dest = ap_output_destination(out_path, workdir)
             if not isabs(out_path):
@@ -911,9 +1053,9 @@ class Executor(RemoteExecutor):
                 transfer_output_remaps.append(remap)
 
         self.logger.debug(
-            f"Transfer input files: {transfer_input_files}\n"
+            f"Transfer input files: {[_redact_transfer_text(path) for path in transfer_input_files]}\n"
             f"Transfer output files: {transfer_output_files}\n"
-            f"Transfer output remaps: {transfer_output_remaps}"
+            f"Transfer output remaps: {[_redact_transfer_text(remap) for remap in transfer_output_remaps]}"
         )
         return transfer_input_files, transfer_output_files, transfer_output_remaps
 
@@ -1372,8 +1514,8 @@ class Executor(RemoteExecutor):
         """
         # Get base executable and arguments
         job_exec, job_args = self._get_base_exec_and_args(job)
-        self.logger.debug(f"Base executable: {job_exec}")
-        self.logger.debug(f"Base arguments: {job_args}")
+        self.logger.debug(f"Base executable: {_redact_transfer_text(str(job_exec))}")
+        self.logger.debug(f"Base arguments: {_redact_transfer_text(job_args)}")
 
         # Mode 1: Full shared filesystem - no transfer preparation needed
         if not needs_transfer:
@@ -1411,15 +1553,17 @@ class Executor(RemoteExecutor):
         # AP (CVMFS, container-baked, node-local) pass through unchanged.
         job_args = self._strip_ap_local_path_args(job_args)
 
-        self.logger.debug(f"Final arguments: {job_args}")
+        self.logger.debug(f"Final arguments: {_redact_transfer_text(job_args)}")
         self.logger.debug(
-            f"Final transfer_input_files ({len(transfer_input_files)}): {transfer_input_files}"
+            f"Final transfer_input_files ({len(transfer_input_files)}): "
+            f"{[_redact_transfer_text(path) for path in transfer_input_files]}"
         )
         self.logger.debug(
             f"Final transfer_output_files ({len(transfer_output_files)}): {transfer_output_files}"
         )
         self.logger.debug(
-            f"Final transfer_output_remaps ({len(transfer_output_remaps)}): {transfer_output_remaps}"
+            f"Final transfer_output_remaps ({len(transfer_output_remaps)}): "
+            f"{[_redact_transfer_text(remap) for remap in transfer_output_remaps]}"
         )
 
         return (
@@ -1534,7 +1678,9 @@ class Executor(RemoteExecutor):
             submit_dict["when_to_transfer_output"] = "ON_EXIT"
 
             if transfer_input_files:
-                self.logger.debug(f"Transfer input files: {transfer_input_files}")
+                self.logger.debug(
+                    f"Transfer input files: {[_redact_transfer_text(path) for path in transfer_input_files]}"
+                )
                 submit_dict["transfer_input_files"] = ", ".join(
                     sorted(transfer_input_files)
                 )
@@ -1548,7 +1694,9 @@ class Executor(RemoteExecutor):
                 )
 
             if transfer_output_remaps:
-                self.logger.debug(f"Transfer output remaps: {transfer_output_remaps}")
+                self.logger.debug(
+                    f"Transfer output remaps: {[_redact_transfer_text(remap) for remap in transfer_output_remaps]}"
+                )
                 submit_dict["transfer_output_remaps"] = (
                     '"' + "; ".join(transfer_output_remaps) + '"'
                 )
@@ -1658,8 +1806,12 @@ class Executor(RemoteExecutor):
         # Log resource requests with human-readable units
         self._log_resource_requests(submit_dict)
 
-        # HTCondor submit description
-        self.logger.debug(f"HTCondor submit subscription: {submit_dict}")
+        # Redact the diagnostic copy while leaving the submitted values intact.
+        logged_submit = {
+            key: _redact_transfer_text(value) if isinstance(value, str) else value
+            for key, value in submit_dict.items()
+        }
+        self.logger.debug(f"HTCondor submit description: {logged_submit}")
         submit_description = htcondor.Submit(submit_dict)
 
         # Client for HTCondor Schedduler
@@ -1676,8 +1828,12 @@ class Executor(RemoteExecutor):
                 self._prepare_directory_markers(job, transfer_output_files)
             submit_result = schedd.submit(submit_description)
         except Exception as e:
-            traceback.print_exc()
-            raise WorkflowError(f"Failed to submit HTCondor job: {e}")
+            print(
+                _redact_transfer_text(traceback.format_exc()), file=sys.stderr, end=""
+            )
+            raise WorkflowError(
+                f"Failed to submit HTCondor job: {_redact_transfer_text(str(e))}"
+            ) from None
 
         self.logger.info(
             f"Job {job.jobid} submitted to "
