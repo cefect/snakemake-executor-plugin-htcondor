@@ -23,13 +23,13 @@ Complements `gh-issue-resolve` (plan §"manual CHTC check").
 ## 1. Prepare the proof
 
 1. `git -C <demo repo> pull --ff-only` on the AP; check `git status` is clean.
-2. Reuse `proofs/<issue>_<desc>/` if one exists; otherwise author a new one per demo `README.md` §4.
+1. Reuse `proofs/<issue>_<desc>/` if one exists; otherwise author a new one per demo `README.md` §4.
    - Keep it minimal: two or three rules, payload generated on the EP, small manifests returned to the AP.
    - Rules grep their own `$_CONDOR_JOB_AD` for the executor-emitted attributes under test and fail fast.
    - `check.sh` re-checks via `condor_history`, writes `evidence/`, and exits nonzero on any FAIL.
    - Use a fresh remote object name per trial (derive it from `config["trial"]`).
    - Create the remote upload parent directory once (e.g. `mkdir -p /staging/...`); do not rely on the plugin creating it.
-3. Author locally (scratchpad), `bash -n` every script, then copy with `tar | ssh` and commit in the demo repo.
+1. Author locally (scratchpad), `bash -n` every script, then copy with `tar | ssh` and commit in the demo repo.
    Push the demo repo only when the user has authorized it.
 
 ## 2. Run the trial
@@ -52,10 +52,10 @@ bin/submit.sh "$d"                    # local-universe controller
 When `result.txt` exists (a later invocation if monitoring expired):
 
 1. Read `result.txt`, the `[controller]` lines of `controller.stdout`, the check output (PASS/FAIL/INFO lines), and `evidence/worker_*.ad`.
-2. On FAIL: diagnose from `controller.stderr`, `jobdir/snakemake-rules.log` (holds, transfer errors) and worker `.err` files in `jobdir/`; fix the proof or report the executor defect; rerun as a **new** trial.
-3. Copy the small evidence into the executor repo: `changes/<issue>_<desc>/live_proof/<trial>/` (`result.txt`, `preflight.txt`, `worker_*.ad`, check output, `repeat_dryrun.txt`).
+1. On FAIL: diagnose from `controller.stderr`, `jobdir/snakemake-rules.log` (holds, transfer errors) and worker `.err` files in `jobdir/`; fix the proof or report the executor defect; rerun as a **new** trial.
+1. Copy the small evidence into the executor repo: `changes/<issue>_<desc>/live_proof/<trial>/` (`result.txt`, `preflight.txt`, `worker_*.ad`, check output, `repeat_dryrun.txt`).
    Keep the bulky logs on the AP and record their paths.
-4. Update the plan's manual-check section: trial id, executor SHA, proofs repo SHA, PASS/FAIL table, hosts and transfer windows, links.
+1. Update the plan's manual-check section: trial id, executor SHA, proofs repo SHA, PASS/FAIL table, hosts and transfer windows, links.
 
 ## 4. Guardrails
 
