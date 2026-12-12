@@ -6,7 +6,9 @@ import tempfile
 import os
 from unittest.mock import Mock
 
+import htcondor
 import pytest
+from snakemake_interface_common.exceptions import WorkflowError
 from snakemake.io import IOFile, directory
 
 from snakemake_executor_plugin_htcondor import Executor
@@ -889,6 +891,241 @@ class TestCustomTransferResources:
         assert "results/metrics.json" in transfer_output
         # A remap must exist for every transferred output
         assert len(transfer_remaps) == len(transfer_output)
+
+
+class TestURLTransfers:
+    @pytest.mark.parametrize(
+        "url, expected_url",
+        [
+            pytest.param("osdf:///ns/{sample}.bin", "osdf:///ns/a.bin", id="osdf"),
+            pytest.param(
+                "https://host/blob?sig=abc",
+                "https://host/blob?sig=abc",
+                id="signed_https",
+            ),
+        ],
+    )
+    def test_url_inputs(self, tmp_path, url, expected_url):
+        snakefile = tmp_path / "Snakefile"
+        local_file = tmp_path / "data.txt"
+        snakefile.touch()
+        local_file.touch()
+        local_input = os.path.relpath(local_file)
+        executor = create_mock_executor()
+        executor.get_snakefile.return_value = snakefile
+        job = create_mock_individual_job(
+            input_files=[local_input],
+            htcondor_transfer_input_files=f"{url}, {url}",
+            wildcards={"sample": "a"},
+        )
+
+        inputs, _, _ = executor._get_files_for_transfer(job)
+
+        assert inputs == [str(snakefile), local_input, expected_url]
+        executor.logger.warning.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "spec, grouped, extra_output, expected",
+        [
+            pytest.param(
+                "./big.bin = osdf:///ns/{sample}.bin",
+                False,
+                "big.bin",
+                {"big.bin": "osdf:///ns/a.bin"},
+                id="manifest_and_existing_source",
+            ),
+            pytest.param(
+                "sub/a.bin = osdf:///ns/a.bin; b.bin = osdf:///ns/b.bin",
+                True,
+                None,
+                {"sub/a.bin": "osdf:///ns/a.bin", "b.bin": "osdf:///ns/b.bin"},
+                id="group_remaps_with_subdirectory",
+            ),
+        ],
+    )
+    def test_output_url_remaps(self, spec, grouped, extra_output, expected):
+        executor = create_mock_executor()
+        job = create_mock_individual_job(
+            output_files=["results/manifest.sha256"], wildcards={"sample": "a"}
+        )
+        if grouped:
+            job = create_mock_group_job([job])
+        job.resources = {
+            "htcondor_transfer_output_urls": spec,
+            "htcondor_transfer_output_files": extra_output,
+        }
+
+        _, outputs, remaps = executor._get_files_for_transfer(job)
+
+        assert outputs == ["results/manifest.sha256", *expected]
+        assert remaps == [
+            "results/manifest.sha256 = /test/workdir/results/manifest.sha256",
+            *(f"{source} = {url}" for source, url in expected.items()),
+        ]
+
+    @pytest.mark.parametrize(
+        "spec, match",
+        [
+            pytest.param(
+                "a = osdf:///ns/a; ./a = osdf:///ns/b", "duplicate source", id="source"
+            ),
+            pytest.param(
+                "a = osdf:///ns/a; b = osdf:///ns/a", "duplicate destination", id="dest"
+            ),
+            pytest.param("big.bin, osdf:///ns/a", "expects", id="missing_equals"),
+            pytest.param("big.bin = osdf:///ns/a,b", "commas", id="comma_in_url"),
+            pytest.param("big.bin = osdf:///ns/a;b", "expects", id="semicolon_in_url"),
+            pytest.param(
+                'big.bin = osdf:///ns/a"b', "double quotes", id="quote_in_url"
+            ),
+            pytest.param("big.bin = osdf:///ns/a b", "whitespace", id="space_in_url"),
+            pytest.param(
+                "big file = osdf:///ns/a", "worker-relative", id="space_in_src"
+            ),
+            pytest.param(
+                "/tmp/big.bin = osdf:///ns/a", "worker-relative", id="absolute"
+            ),
+            pytest.param(
+                "dir/../../big.bin = osdf:///ns/a", "worker-relative", id="escape"
+            ),
+            pytest.param(
+                "osdf:///ns/a = osdf:///ns/b", "worker-relative", id="url_source"
+            ),
+            pytest.param(
+                "big.bin = /tmp/big.bin", "destinations must be", id="local_dest"
+            ),
+            pytest.param("big.bin = ftp://host/a", "unsupported", id="unknown_dest"),
+        ],
+    )
+    def test_invalid_output_mapping(self, spec, match):
+        executor = create_mock_executor()
+        job = create_mock_individual_job()
+        job.resources = {"htcondor_transfer_output_urls": spec}
+
+        with pytest.raises(WorkflowError, match=f"(?i){match}"):
+            executor._get_files_for_transfer(job)
+
+    @pytest.mark.parametrize(
+        "grouped, outputs, logs",
+        [
+            pytest.param(False, ["/test/workdir/big.bin"], [], id="declared_output"),
+            pytest.param(False, [], ["./big.bin"], id="declared_log"),
+            pytest.param(True, ["stage/../big.bin"], [], id="internal_group_output"),
+        ],
+    )
+    def test_output_url_conflicts(self, grouped, outputs, logs):
+        executor = create_mock_executor()
+        job = create_mock_individual_job(output_files=outputs)
+        job.log = logs
+        if grouped:
+            job = create_mock_group_job([create_mock_individual_job(), job])
+        job.resources = {"htcondor_transfer_output_urls": "big.bin = osdf:///ns/a"}
+
+        with pytest.raises(WorkflowError, match="declared output or log"):
+            executor._get_files_for_transfer(job)
+
+    @pytest.mark.parametrize(
+        "input_files, output_files, match",
+        [
+            pytest.param(
+                "ftp://user:private-password@host/in?sig=private-token",
+                None,
+                "Unsupported HTCondor transfer URL scheme 'ftp'",
+                id="unknown_input_scheme",
+            ),
+            pytest.param(
+                ["https://user:private-password@host/in?sig=private-token,b"],
+                None,
+                "cannot contain commas",
+                id="input_delimiter",
+            ),
+            pytest.param(
+                None,
+                "osdf://user:private-password@host/out?sig=private-token",
+                "Use htcondor_transfer_output_urls",
+                id="url_in_output_file_list",
+            ),
+        ],
+    )
+    def test_invalid_url_files(self, input_files, output_files, match):
+        executor = create_mock_executor()
+        job = create_mock_individual_job(
+            htcondor_transfer_input_files=input_files,
+            htcondor_transfer_output_files=output_files,
+        )
+
+        with pytest.raises(WorkflowError, match=match) as error:
+            executor._get_files_for_transfer(job)
+
+        assert "private-password" not in str(error.value)
+        assert "private-token" not in str(error.value)
+
+    @pytest.mark.parametrize(
+        "resource, url",
+        [
+            pytest.param(
+                "htcondor_transfer_input_files",
+                "https://user:private-password@host/data?sig=private-token",
+                id="url_input",
+            ),
+            pytest.param(
+                "htcondor_transfer_output_urls",
+                "big.bin = https://user:private-password@host/data#private-token",
+                id="url_remap",
+            ),
+        ],
+    )
+    def test_redacts_transfer_debug_logs(self, resource, url):
+        executor = create_mock_executor()
+        job = create_mock_individual_job()
+        job.resources = {resource: url}
+
+        executor._get_files_for_transfer(job)
+
+        messages = "\n".join(
+            call.args[0] for call in executor.logger.debug.call_args_list
+        )
+        assert "https://host/data" in messages
+        assert all(
+            secret not in messages for secret in ("private-password", "private-token")
+        )
+
+    @pytest.mark.parametrize(
+        "source, url",
+        [
+            pytest.param("big.bin", "osdf:///ns/result.bin", id="osdf"),
+            pytest.param(
+                "sub/big.bin", "https://host/result?sig=abc", id="signed_https"
+            ),
+        ],
+    )
+    def test_classad_preserves_transfer_urls(self, source, url):
+        executor = create_mock_executor()
+        job = create_mock_individual_job(output_files=["manifest.sha256"])
+        job.resources = {
+            "htcondor_transfer_input_files": "osdf:///ns/input.bin",
+            "htcondor_transfer_output_urls": f"{source} = {url}",
+        }
+        inputs, outputs, remaps = executor._get_files_for_transfer(job)
+        submit = htcondor.Submit(
+            {
+                "executable": "/bin/true",
+                "should_transfer_files": "YES",
+                "when_to_transfer_output": "ON_EXIT",
+                "preserve_relative_paths": "True",
+                "transfer_input_files": ", ".join(inputs),
+                "transfer_output_files": ", ".join(outputs),
+                "transfer_output_remaps": '"' + "; ".join(remaps) + '"',
+            }
+        )
+
+        # The legacy bindings can generate a ClassAd locally via Submit.jobs().
+        ad = next(iter(submit.jobs(owner="test")))
+
+        assert ad["TransferInput"].split(",") == ["Snakefile", "osdf:///ns/input.bin"]
+        assert ad["TransferOutputRemaps"] == (
+            f"manifest.sha256 = /test/workdir/manifest.sha256; {source} = {url}"
+        )
 
 
 class TestFileTransferLogging:

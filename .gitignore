@@ -166,5 +166,5 @@ results/
 .snakemake/
 /examples/**/logs/
 *.code-workspace
-plan.md
+
 .claude/skills

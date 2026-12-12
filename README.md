@@ -31,6 +31,7 @@ The following [submit description file commands](https://htcondor.readthedocs.io
 | `stream_error`***                   |                  |                           |                            |
 | `htcondor_transfer_input_files`**** |                  |                           |                            |
 | `htcondor_transfer_output_files`****|                  |                           |                            |
+| `htcondor_transfer_output_urls`**** |                  |                           |                            |
 
 Additionally, the following **executor-specific resources** are available with explicit units (see [Resources with Explicit Units](#resources-with-explicit-units) below):
 | Resource                      | Description                           | Equivalent HTCondor Command |
@@ -78,6 +79,9 @@ If you feel the need to stream standard out and standard error to monitor jobs f
 These are useful for transferring files that aren't part of the rule's `input:`/`output:` directives (e.g., helper scripts, configuration files, logs, intermediate results).
 Supports both string (comma-separated) and list formats. Wildcards (e.g., `{sample}`) are expanded for individual jobs, but **not** for grouped jobs since the resources are defined at the group level.
 Files on shared filesystem prefixes are automatically excluded from transfer.
+`htcondor_transfer_input_files` also accepts supported transfer URLs.
+Use `htcondor_transfer_output_urls` to map worker-relative files to URL destinations with a semicolon-separated string of `source = URL` pairs.
+See [URL transfers](#url-transfers) for syntax, validation, and Snakemake tracking behavior.
 
 With `--shared-fs-usage none`, worker Snakemake runs with `--notemp` so all declared outputs remain available for transfer and AP validation, including unused and group-internal temporary outputs.
 The AP retains normal `temp()` cleanup after the last consumer finishes; passing `--notemp` to the AP retains temporary outputs there too.
@@ -272,6 +276,36 @@ any Snakefile/Config file declarations. That is, if your configuration yaml file
 the same location the job is submitted from, and it must arrive at the EP as `my_data/`. Because of this, a configured input directory like `../../my_data/`
 cannot work, because Snakemake at the EP will attempt to find `../../my_data` on its own filesystem where the directory will have been flattened to
 `my_data/`.
+
+### URL Transfers
+
+With `--shared-fs-usage none`, include URLs in `htcondor_transfer_input_files` alongside any additional local input files.
+HTCondor places a downloaded URL input in the worker scratch directory under its basename, so use that filename in the rule.
+Use `htcondor_transfer_output_urls` to send scratch files to specific URL destinations.
+Each mapping adds its source to the output transfer list and sends that file to the specified destination.
+The rule's declared outputs and logs still return to the Access Point.
+
+The executor accepts `osdf://`, `pelican://`, `stash://`, `http://`, `https://`, `s3://`, and `gs://`.
+The HTCondor pool must have a file transfer plugin that supports the scheme and transfer direction ([HTCondor URL transfers](https://htcondor.readthedocs.io/en/24.x/users-manual/file-transfer.html#file-transfer-using-a-url)).
+Mapping sources must be worker-relative file paths inside the scratch directory.
+Each source and destination must be unique, and sources must be separate from declared outputs and logs, including those of other rules in a job group.
+Keep whitespace, commas, semicolons, double quotes, and backslashes out of each source and URL, and percent-encode reserved characters when needed inside URLs.
+The executor expands wildcards for individual jobs and reads group resources as supplied.
+
+For example, this rule reads `seed.bin` from the downloaded input, uploads `big.bin`, and returns the checksum to the Access Point.
+
+```python
+rule copy_to_osdf:
+    output: "results/big.sha256"
+    resources:
+        htcondor_transfer_input_files="osdf:///namespace/project/seed.bin",
+        htcondor_transfer_output_urls="big.bin = osdf:///namespace/project/big.bin"
+    shell:
+        "mkdir -p results && cp seed.bin big.bin && sha256sum big.bin > {output:q}"
+```
+
+These URLs are transport resources.
+Snakemake tracks the declared checksum and leaves remote object existence, freshness, and deletion to storage outside the workflow.
 
 ### Partially Shared Filesystems
 

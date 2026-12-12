@@ -51,8 +51,8 @@ Neither phase implements the fix, commits, pushes, or comments on GitHub unless 
 - Read the relevant code paths first and cite them as `path:line`.
 - Prefer the smallest real reproduction:
   1. a standalone probe script in the change dir that calls the real plugin code (e.g. build the submit description for a fabricated job);
-  2. a focused pytest run of existing tests;
-  3. a dry-run Snakemake workflow (use `--snakefile <abs path>` and a fresh writable `--directory`; see AGENTS.md).
+  1. a focused pytest run of existing tests;
+  1. a dry-run Snakemake workflow (use `--snakefile <abs path>` and a fresh writable `--directory`; see AGENTS.md).
 - Live HTCondor AP/EP runs are not available locally; mark anything that needs them as **CI/CHTC-only** rather than claiming it is proven.
 - Run with `conda run -n htcondor-plugin python ...` and save stdout to the change dir.
 - Record verdict per claim: **confirmed** / **not reproduced** / **partially confirmed** / **untested (needs AP)**, with the evidence link.

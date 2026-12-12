@@ -1,0 +1,5 @@
+  /home/cefect/.conda/envs/htcondor-plugin/lib/python3.11/site-packages/htcondor2/__init__.py:27: UserWarning: The environment variable CONDOR_CONFIG is unset and none of the default locations contain a condor_config file.  Using /dev/null, instead.
+    _warnings.warn(message)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+307 passed, 1 warning in 0.37s

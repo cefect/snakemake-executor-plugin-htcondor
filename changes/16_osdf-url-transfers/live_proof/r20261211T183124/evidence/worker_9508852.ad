@@ -1,0 +1,11 @@
+ClusterId = 9508852
+ExitCode = 0
+JobBatchName = "p16_write-2"
+LastRemoteHost = "slot1_6@e2561.chtc.wisc.edu"
+TransferInFinished = 1797035579
+TransferInput = "Snakefile,ep_wrapper.sh,proof.yaml,worker.sh"
+TransferInStarted = 1797035579
+TransferOutFinished = 1797035661
+TransferOutput = "producer.sha256,proof16-r20261211T183124.bin"
+TransferOutputRemaps = "producer.sha256 = /home/sbryant8/LS/09_REPOS/snakemake-htcondor-proofs/runs/16_osdf-url-transfers/r20261211T183124/producer.sha256; proof16-r20261211T183124.bin = osdf:///chtc/staging/s/sbryant8/test/proofs/proof16-r20261211T183124.bin"
+TransferOutStarted = 1797035647

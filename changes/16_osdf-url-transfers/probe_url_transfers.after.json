@@ -1,0 +1,43 @@
+{
+  "versions": {
+    "htcondor": "24.12.24"
+  },
+  "C1_C2_input_url": {
+    "resource_value": "osdf:///ospool/ap40/data/user/proj/big.bin",
+    "transfer_input_files": [
+      "Snakefile",
+      "data/local.txt",
+      "osdf:///ospool/ap40/data/user/proj/big.bin"
+    ],
+    "url_preserved": true,
+    "warnings": [
+      "File marked for transfer does not exist: Snakefile. This will likely cause job failure.",
+      "File marked for transfer does not exist: data/local.txt. This will likely cause job failure."
+    ]
+  },
+  "C5_output_url": {
+    "url_in_output_list_error": "HTCondor output transfer entries must be file paths. Use htcondor_transfer_output_urls to specify a URL destination.",
+    "transfer_output_files": [
+      "results/manifest.sha256",
+      "big.bin"
+    ],
+    "transfer_output_remaps": [
+      "results/manifest.sha256 = /test/workdir/results/manifest.sha256",
+      "big.bin = osdf:///ospool/ap40/data/user/proj/out/big.bin"
+    ]
+  },
+  "C4_remap_override": {
+    "requested": "big.bin = osdf:///ospool/ap40/data/user/proj/override/big.bin",
+    "emitted_transfer_output_remaps": "\"results/manifest.sha256 = /test/workdir/results/manifest.sha256; big.bin = osdf:///ospool/ap40/data/user/proj/out/big.bin\"",
+    "mapped_url_in_emitted": true,
+    "override_in_emitted": false,
+    "skip_logs": [
+      "Skipping htcondor_submit_transfer_output_remaps override of transfer_output_remaps"
+    ]
+  },
+  "C6_submit_parse": {
+    "TransferInput": "Snakefile,osdf:///ospool/ap40/data/user/proj/big.bin",
+    "TransferOutput": "results/manifest.sha256,big.bin",
+    "TransferOutputRemaps": "big.bin = osdf:///ospool/ap40/data/user/proj/out/big.bin; results/manifest.sha256 = /w/results/manifest.sha256"
+  }
+}

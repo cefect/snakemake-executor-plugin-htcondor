@@ -38,6 +38,7 @@ def create_mock_executor(shared_fs_prefixes=None):
     )
     executor._parse_file_list = Executor._parse_file_list.__get__(executor, Executor)
     for name in (
+        "_parse_output_url_map",
         "_get_returned_directory_outputs",
         "_prepare_directory_marker",
         "_prepare_directory_markers",

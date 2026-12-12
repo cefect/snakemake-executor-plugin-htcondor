@@ -1,0 +1,16 @@
+[controller] 2026-12-11T18:31:35-06:00 trial=r20261211T183124 proof=16_osdf-url-transfers executor=16-input-urls@4cb9be6b87b0f43591ef131f8733ef8e3fe1f09a host=ap2002
+[controller] executor_module=/home/sbryant8/LS/09_REPOS/snakemake-htcondor-proofs/runs/16_osdf-url-transfers/r20261211T183124/executor/snakemake_executor_plugin_htcondor/__init__.py
+[controller] 2026-12-11T18:31:35-06:00 hot run
+[controller] 2026-12-11T18:35:56-06:00 repeat dry run (expect nothing to do)
+[controller] 2026-12-11T18:35:57-06:00 proof checks
+PASS two worker clusters: 9508852 9509117
+PASS writer TransferOutputRemaps keeps 'proof16-r20261211T183124.bin = osdf:///chtc/staging/s/sbryant8/test/proofs/proof16-r20261211T183124.bin' (evidence/worker_9508852.ad)
+PASS reader TransferInput keeps 'osdf:///chtc/staging/s/sbryant8/test/proofs/proof16-r20261211T183124.bin' (evidence/worker_9509117.ad)
+PASS manifest still remapped to the AP
+PASS exit 0: evidence/worker_9508852.ad
+PASS exit 0: evidence/worker_9509117.ad
+PASS receipt: SHA-256 OK
+INFO evidence/worker_9508852.ad host="slot1_6@e2561.chtc.wisc.edu" in_s=0 out_s=14
+INFO evidence/worker_9509117.ad host="slot1_15@e2561.chtc.wisc.edu" in_s=16 out_s=0
+INFO object=osdf:///chtc/staging/s/sbryant8/test/proofs/proof16-r20261211T183124.bin (left on staging; delete after review)
+[controller] result=PASS

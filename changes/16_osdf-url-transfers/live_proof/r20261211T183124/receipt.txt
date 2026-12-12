@@ -1,0 +1,2 @@
+proof16-r20261211T183124.bin: OK
+reader_host=sbryant8-9509117.0-e2561.chtc.wisc.edu bytes=1073741824
